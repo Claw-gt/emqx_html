@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mensajes para los cubos</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 420px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.2rem; }
+  fieldset { border: 1px solid #8884; border-radius: 10px; margin: 12px 0; padding: 10px; }
+  label { display: block; font-size: .85rem; margin-top: 8px; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 10px; font-size: 1rem; border-radius: 8px; border: 1px solid #8886; margin-top: 4px; }
+  button { cursor: pointer; }
+  .row { display: flex; gap: 8px; }
+  .row button { font-size: 1.6rem; }
+  #status { font-size: .9rem; margin: 8px 0; }
+</style>
+</head>
+<body>
+<h1>Mensajes para los cubos</h1>
+
+<fieldset>
+  <legend>Conexión</legend>
+  <label>Host de EMQX <input id="host" placeholder="tu-host.emqxsl.com"></label>
+  <label>Puerto WebSocket TLS <input id="port" value="8084" inputmode="numeric"></label>
+  <label>Usuario <input id="user" autocapitalize="none"></label>
+  <label>Contraseña <input id="pass" type="password"></label>
+  <button id="connect">Conectar</button>
+</fieldset>
+<div id="status">Sin conexión</div>
+
+<fieldset>
+  <legend>Enviar</legend>
+  <label>Destino
+    <select id="target"><option value="a">Cubo A</option><option value="b">Cubo B</option></select>
+  </label>
+  <label>Mensaje (máx. 60, sin acentos)
+    <input id="text" maxlength="60" placeholder="Hola!">
+  </label>
+  <button id="send">Enviar texto</button>
+  <div class="row" style="margin-top:8px">
+    <button data-code=":heart:" title="Corazón">❤️</button>
+    <button data-code=":smile:" title="Sonrisa">😊</button>
+    <button data-code=":sad:" title="Triste">😢</button>
+  </div>
+</fieldset>
+
+<script>
+const $ = id => document.getElementById(id);
+const TOPICS = { a: 'cubos/a/mensaje', b: 'cubos/b/mensaje' };
+let client = null;
+
+// Recupera host y usuario (nunca la contraseña)
+try { $('host').value = localStorage.getItem('host') || ''; $('user').value = localStorage.getItem('user') || ''; } catch (e) {}
+
+function setStatus(t) { $('status').textContent = t; }
+
+// La pantalla del cubo solo muestra ASCII: quitamos acentos y caracteres raros
+function clean(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^\x20-\x7E]/g, '?').slice(0, 60);
+}
+
+$('connect').onclick = () => {
+  if (client) client.end(true);
+  const host = $('host').value.trim(), user = $('user').value.trim();
+  try { localStorage.setItem('host', host); localStorage.setItem('user', user); } catch (e) {}
+  setStatus('Conectando...');
+  client = mqtt.connect(`wss://${host}:${$('port').value.trim()}/mqtt`, {
+    username: user,
+    password: $('pass').value,
+    clientId: 'telefono_' + Math.random().toString(16).slice(2, 8),
+    reconnectPeriod: 5000,
+    connectTimeout: 8000
+  });
+  client.on('connect', () => setStatus('Conectado'));
+  client.on('close', () => setStatus('Desconectado'));
+  client.on('error', e => setStatus('Error: ' + e.message));
+};
+
+function send(payload) {
+  if (!client || !client.connected) { setStatus('Conecta primero'); return; }
+  if (!payload) return;
+  client.publish(TOPICS[$('target').value], payload, { qos: 0 }, err => {
+    setStatus(err ? 'Error al enviar' : 'Enviado: ' + payload);
+  });
+}
+
+$('send').onclick = () => { send(clean($('text').value.trim())); $('text').value = ''; };
+document.querySelectorAll('[data-code]').forEach(b => b.onclick = () => send(b.dataset.code));
+</script>
+</body>
+</html>
